@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE suite SYSTEM "https://testng.org/testng-1.0.dtd">
+<!-- Full regression: every test class under com.crm.automation.tests -->
+<suite name="CRM Regression" parallel="methods" thread-count="3" data-provider-thread-count="3">
+    <listeners>
+        <listener class-name="com.crm.automation.core.listeners.TestListener"/>
+        <listener class-name="com.crm.automation.core.listeners.RetryTransformer"/>
+    </listeners>
+    <test name="Regression">
+        <groups>
+            <run>
+                <include name="regression"/>
+            </run>
+        </groups>
+        <packages>
+            <package name="com.crm.automation.tests.*"/>
+        </packages>
+    </test>
+</suite>

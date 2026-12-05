@@ -1,212 +1,126 @@
-# 🔐 CRM Login Automation Test
+# 🔐 CRM UI Automation (Selenium + TestNG + Allure)
 
-Automation test cho chức năng **Đăng nhập** của hệ thống CRM ([crm.anhtester.com](https://crm.anhtester.com/admin/authentication)).
-
----
-
-## 📋 Mục lục
-
-- [Yêu cầu hệ thống](#-yêu-cầu-hệ-thống)
-- [Cài đặt & Chạy test](#-cài-đặt--chạy-test)
-- [Cấu trúc project](#-cấu-trúc-project)
-- [Giải thích từng file](#-giải-thích-từng-file)
-- [Danh sách Test Cases](#-danh-sách-test-cases)
-- [Allure Report](#-allure-report)
-- [Design Patterns](#-design-patterns)
-- [Cách thêm test mới](#-cách-thêm-test-mới)
-- [FAQ](#-faq)
+Automation test cho hệ thống CRM ([crm.anhtester.com](https://crm.anhtester.com/admin/authentication)), tổ chức theo **Clean Architecture**: framework core tách khỏi test nghiệp vụ, cấu hình theo môi trường, dữ liệu theo JSON, chạy song song / Selenium Grid.
 
 ---
 
-## 🛠 Yêu cầu hệ thống
+## 🛠 Yêu cầu
 
-| Công cụ | Phiên bản tối thiểu | Kiểm tra |
-|---------|---------------------|----------|
-| **Java JDK** | 17+ | `java -version` |
-| **Maven** | 3.8+ | `mvn -version` |
-| **Google Chrome** | Bản mới nhất | Tự động, không cần cài driver |
-
-> **Lưu ý:** Project dùng Selenium Manager (từ Selenium 4.6+) nên **không cần** tải ChromeDriver thủ công. Selenium sẽ tự tải driver phù hợp với phiên bản Chrome của bạn.
+| Công cụ | Phiên bản |
+|---------|-----------|
+| Java JDK | 17+ |
+| Maven | 3.8+ |
+| Chrome / Edge / Firefox | Bản mới — Selenium Manager tự tải driver |
 
 ---
 
-## 🚀 Cài đặt & Chạy test
-
-### 1. Clone project
+## 🚀 Chạy test
 
 ```bash
-git clone <repository-url>
-cd crm-login-automation
+mvn clean test                                   # regression (mặc định), env=qa, chrome
+mvn clean test -Dsuite=smoke                     # chỉ nhóm smoke
+mvn clean test -Dbrowser=firefox -Dheadless=true # đổi browser, chạy ngầm
+mvn clean test -Denv=staging                     # đổi môi trường (config/env/staging.properties)
+mvn clean test -Dgrid.url=http://localhost:4444  # chạy trên Selenium Grid
+mvn test -Dtest=LoginTest#loginWithValidCredentials
+mvn allure:serve                                 # mở Allure report
 ```
 
-### 2. Chạy toàn bộ test
+Mọi key cấu hình đều override được theo thứ tự ưu tiên:
 
-```bash
-mvn clean test
+```
+-Dkey=value  >  biến môi trường (KEY_VIẾT_HOA)  >  config/env/<env>.properties  >  config/default.properties
 ```
 
-### 3. Chạy 1 test case cụ thể
-
-```bash
-mvn test -Dtest=LoginTest#testLoginSuccess
-```
-
-### 4. Xem Allure Report (sau khi chạy test)
-
-```bash
-mvn allure:serve
-```
-
-Lệnh này sẽ tự mở trình duyệt hiển thị report. Nhấn `Ctrl+C` trong terminal để tắt.
+Ví dụ trên CI, truyền secret bằng biến môi trường `USER_ADMIN_EMAIL`, `USER_ADMIN_PASSWORD`, `BROWSER`, `HEADLESS`, `GRID_URL`… thay vì commit vào repo.
 
 ---
 
-## 📁 Cấu trúc project
+## 🏛 Kiến trúc
 
 ```text
-crm-login-automation/
-├── pom.xml                                  ← Cấu hình Maven, dependencies
-├── README.md                                ← File bạn đang đọc
-├── .gitignore                               ← File ignore
+src/
+├── main/java/com/crm/automation/core/      ← FRAMEWORK: không biết gì về CRM, tái sử dụng được
+│   ├── config/     Config               ← cấu hình phân lớp + typed settings + ${placeholder}
+│   ├── driver/     BrowserType          ← strategy cho từng browser (thêm browser = thêm 1 enum)
+│   │               DriverSettings       ← snapshot cấu hình driver (immutable record)
+│   │               DriverFactory        ← tạo driver local hoặc RemoteWebDriver (Grid)
+│   │               DriverManager        ← ThreadLocal, 1 browser / thread
+│   ├── ui/         BasePage             ← thao tác DOM bọc explicit wait, locator dạng By
+│   ├── data/       JsonDataReader       ← JSON → record/POJO, hỗ trợ ${config.key}
+│   ├── reporting/  AllureAttachments    ← screenshot, URL, page source, video
+│   │               VideoRecorder        ← quay màn hình (mỗi test 1 file, an toàn khi chạy song song)
+│   ├── listeners/  TestListener         ← log + Allure environment
+│   │               RetryAnalyzer / RetryTransformer
+│   └── testng/     BaseTest             ← vòng đời browser + thu evidence khi fail
 │
-└── src/test/
-    ├── java/
-    │   ├── base/
-    │   │   ├── BasePage.java                ← Common functions cho mọi Page Object
-    │   │   ├── BaseTest.java                ← Móc TestNG lifecycle với Listener
-    │   │   └── DriverFactory.java           ← Multi-browser parallel support (Thread-Safe)
-    │   ├── pages/
-    │   │   └── LoginPage.java               ← Page Object trang Login (extends BasePage)
-    │   ├── tests/
-    │   │   └── LoginTest.java               ← Test cases chạy bằng DDT (extends BaseTest)
-    │   └── utils/
-    │       ├── ConfigManager.java           ← Đọc properties
-    │       ├── DataHelper.java              ← Đọc test data từ JSON nested
-    │       ├── LogHelper.java               ← Ghi log quá trình test
-    │       ├── ScreenRecorderHelper.java    ← Screenshot + quay video thread-safe
-    │       ├── TestListener.java            ← Lắng nghe sự kiện test để log/chụp ảnh
-    │       ├── RetryListener.java           ← Cài đặt tự động retry
-    │       └── RetryAnalyzer.java           ← Cơ chế retry test khi flaky
-    │
+└── test/
+    ├── java/com/crm/automation/          ← NGHIỆP VỤ CRM
+    │   ├── pages/      LoginPage, DashboardPage   ← Page Object, trả về page kế tiếp (fluent)
+    │   ├── data/       Credentials, LoginCase, LoginData ← model dữ liệu có kiểu
+    │   └── tests/      Groups, login/LoginTest    ← chỉ chứa kịch bản + assertion
     └── resources/
-        ├── config.properties                ← Cấu hình browser, timeout, mode
-        ├── testdata.json                    ← Dữ liệu test cấu trúc JSON nested
-        ├── testng.xml                       ← Cấu hình TestNG suite
-        └── allure.properties                ← Cấu hình Allure Report
+        ├── config/default.properties            ← mặc định chung
+        ├── config/env/qa.properties             ← base.url, account theo môi trường
+        ├── testdata/login.json                  ← dữ liệu data-driven
+        ├── suites/regression.xml, smoke.xml     ← suite theo group
+        ├── logback-test.xml                     ← log console + target/logs/test-run.log
+        └── allure.properties
 ```
+
+**Quy tắc phụ thuộc:** `tests → pages → core`. `core` không bao giờ import từ `src/test`. Test không gọi `WebDriver` trực tiếp, chỉ gọi hành vi nghiệp vụ của page.
+
+### Những điểm chính
+- **Không còn implicit wait**: chỉ dùng explicit wait. Các kiểm tra phủ định (“không có dashboard”, “có lỗi”) dùng `short.wait` nên không phải chờ hết timeout.
+- **Evidence khi fail**: screenshot + URL + page source được attach vào Allure trong `@AfterMethod` (lúc driver vẫn còn sống). Ảnh cũng được lưu ở `target/screenshots/`.
+- **Video**: chỉ quay khi chạy local, không headless và có màn hình. Mỗi test ghi ra một file riêng.
+- **Data-driven từ JSON**: thêm case mới chỉ cần thêm một dòng trong `testdata/login.json`, không phải sửa Java. Mật khẩu được che trong log/report.
+- **Song song**: `parallel="methods"` + `data-provider-thread-count` trong suite XML.
 
 ---
 
-## 📖 Giải thích Kiến trúc cốt lõi
+## ➕ Thêm module / test mới
 
-### 1. Quản lý WebDriver Thread-Safe (`DriverFactory.java`)
-Khác với các framework cơ bản, dự án này không lưu WebDriver ở class level. Toàn bộ `driver` và `wait` được cấp phát thông qua `ThreadLocal`. Bạn hoàn toàn có thể chạy test **song song (parallel)** trên nhiều luồng mà trình duyệt không bao giờ bị dẫm đạp lên nhau.
-
-### 2. Thiết lập Cấu hình (`config.properties`)
-Mọi thay đổi liên quan đến môi trường đều thực hiện tại đây mà **không cần sửa code Java**:
-```properties
-browser=chrome         # Tùy chọn: chrome, firefox, edge
-headless=false         # Tùy chọn: true (chạy ngầm), false (hiện UI)
-implicit.wait=10       # Tính bằng giây
-explicit.wait=15
-screenshot.on.fail=true
-video.on.fail=true
-```
-
-### 3. Data-Driven Testing (`DataHelper` & `@DataProvider`)
-Dữ liệu test được lưu gọn gàng dưới dạng JSON lồng nhau trong `testdata.json` và gọi thông qua `DataHelper.get("login.validEmail")`.
-Đặc biệt, 6 bài test lỗi (invalid credentials) được gom chung thành 1 bài test sử dụng `@DataProvider`, giúp code siêu ngắn gọn.
-
-### 4. Tách biệt báo cáo với `TestListener`
-`BaseTest` chỉ làm đúng 1 việc là cấp/thu hồi WebDriver. Việc chụp ảnh màn hình và quay video khi một test thất bại được class `TestListener` tự động lắng nghe và âm thầm thực thi. Không còn code rác trong test lifecycle.
-
-### 5. Chống Flaky Test (`RetryAnalyzer`)
-Thi thoảng server lag khiến 1 test fail oan uổng. Hệ thống tự động áp dụng `RetryAnalyzer` qua `RetryListener` trong `testng.xml`, cho phép test tự động chạy lại 1 lần trước khi báo cáo kết quả Failed thực sự.
-
-### 6. BasePage & Page Object Model
-- `BasePage.java`: Chứa 30+ hàm thao tác DOM đã được bọc lại bằng Explicit Wait cẩn thận (e.g. `waitForPageLoad`, `setText`, `click`).
-- `LoginPage.java`: Chứa Locator và Business logic. Tuân thủ **Encapsulation** tuyệt đối, test class chỉ được phép gọi `loginPage.open()` để tự trang đó biết cách điều hướng.
+1. **Page**: `src/test/java/com/crm/automation/pages/CustomerPage.java` extends `BasePage`, khai báo locator `private static final By`, viết method nghiệp vụ có `@Step`.
+2. **Data** (nếu có): `testdata/customer.json` + record model + class đọc bằng `JsonDataReader.read(...)`.
+3. **Test**: `tests/customer/CustomerTest.java` extends `BaseTest`, gắn `groups = {Groups.REGRESSION, ...}`. Suite tự quét `com.crm.automation.tests.*`, không cần sửa XML.
+4. **Môi trường mới**: tạo `config/env/<tên>.properties` rồi chạy `-Denv=<tên>`.
+5. **Browser mới**: thêm một hằng vào `BrowserType`.
 
 ---
 
-## 🧪 Danh sách Test Cases
+## 🧪 Test cases
 
-| # | Tên test | Loại | Mức độ |
-|---|----------|------|--------|
-| TC01 | Đăng nhập thành công | ✅ Positive | Blocker |
-| TC02 | Title Dashboard sau login | ✅ Positive | Normal |
-| TC03-TC08 | Đăng nhập thất bại (DDT với DataProvider) | ❌ Negative | Critical / Normal |
-| TC09 | Password ẩn ký tự | 🎨 UI | Minor |
-| TC10 | Nút Login hiển thị | 🎨 UI | Minor |
-| TC11 | Title trang Login | 🎨 UI | Minor |
-| TC12 | SQL Injection | 🔒 Security | Blocker |
-| TC13 | XSS Attack | 🔒 Security | Blocker |
+| # | Test | Group | Severity |
+|---|------|-------|----------|
+| TC01 | `loginWithValidCredentials` | smoke, regression | Blocker |
+| TC02 | `dashboardTitleAfterLogin` | regression | Normal |
+| TC03–TC08 | `loginWithInvalidCredentials` (data-driven) | regression | Critical |
+| TC09 | `passwordFieldIsMasked` | regression, ui | Minor |
+| TC10 | `loginButtonIsDisplayed` | smoke, regression, ui | Minor |
+| TC11 | `loginPageTitle` | regression, ui | Minor |
+| TC12–TC13 | `maliciousInputIsRejected` (SQLi, XSS) | regression, security | Blocker |
 
-*(Chú ý: Mặc dù code có vẻ ít hơn nhờ gộp các bài test thất bại, nhưng Allure report vẫn đếm đủ số lượng bài test chạy trên từng mảng dữ liệu).*
-
----
-
-## 📊 Allure Report
-
-Sau khi chạy `mvn clean test`, kết quả lưu tại `target/allure-results/`.
-
-```bash
-# Mở report trên trình duyệt
-mvn allure:serve
-```
-
-**Report bao gồm:**
-- **Timeline** — Thời gian chạy từng test
-- **Retries** — Các test bị fail nhưng pass sau khi tự động chạy lại
-- **Screenshots** — Ảnh chụp tự động khi test fail
-- **Videos** — Video quay toàn bộ quá trình test fail (tự xóa nếu test pass)
+Mô tả manual: [docs/login_test_cases.txt](docs/login_test_cases.txt).
 
 ---
 
-## ❓ FAQ
+## ⚙️ Cấu hình (`config/default.properties`)
 
-### Q: Muốn chạy test song song (Parallel) để tăng tốc?
-Dự án đã được thiết kế 100% **Thread-Safe**. Mở file `src/test/resources/testng.xml` và xem thẻ `<suite>`:
-```xml
-<suite name="CRM Login Test Suite" verbose="1" parallel="methods" thread-count="3">
-```
-Cấu hình này sẽ mở cùng lúc 3 trình duyệt để chạy các bài test. Rất tuyệt vời để tăng tốc độ CI/CD!
-
-### Q: Muốn chạy trên Firefox thay vì Chrome?
-Rất đơn giản, hãy mở `src/test/resources/config.properties` và sửa lại:
-```properties
-browser=firefox
-```
-
-### Q: Muốn chạy headless (không hiện trình duyệt) trên CI/CD?
-Mở `src/test/resources/config.properties` và sửa lại:
-```properties
-headless=true
-```
-
-### Q: Video recording bị lỗi trên Linux/CI server không có GUI?
-Monte Screen Recorder cần môi trường có desktop (GUI). Nếu bạn chạy trên Server Linux không có giao diện, hãy mở `config.properties` và tắt nó đi:
-```properties
-video.on.fail=false
-```
-
-### Q: Screenshot và video lưu ở đâu?
-
-| Loại | Đường dẫn | Allure |
-|------|-----------|--------|
-| Screenshot | `target/screenshots/` | ✅ Tự động attach |
-| Video | `target/videos/` | ✅ Tự động attach |
+| Key | Mặc định | Ý nghĩa |
+|-----|----------|---------|
+| `env` | `qa` | Nạp `config/env/<env>.properties` |
+| `browser` | `chrome` | `chrome` \| `edge` \| `firefox` |
+| `headless` | `false` | Chạy ngầm |
+| `window.size` | `1920x1080` | Kích thước cửa sổ (cả headless) |
+| `grid.url` | _(trống)_ | URL Selenium Grid; trống = chạy local |
+| `explicit.wait` / `short.wait` / `page.load.timeout` | 15 / 3 / 30 | Giây |
+| `retry.count` | `1` | Số lần retry test fail (0 = tắt) |
+| `screenshot.on.fail` | `true` | Chụp ảnh khi fail |
+| `video.on.fail` | `true` | Quay video (local, có màn hình) |
 
 ---
 
-## 📦 Tech Stack
+## 📦 Tech stack
 
-| Thư viện | Phiên bản | Vai trò |
-|----------|-----------|---------|
-| Java | 17 | Ngôn ngữ lập trình |
-| Maven | 3.8+ | Build tool |
-| Selenium | 4.27.0 | Điều khiển trình duyệt (Selenium Manager built-in) |
-| TestNG | 7.10.2 | Test framework |
-| Allure | 2.29.0 | Test report cao cấp |
-| Gson | 2.11.0 | Đọc file JSON |
-| Monte Screen Recorder | 0.7.7.0 | Quay video màn hình test |
+Java 17 · Selenium 4.27 · TestNG 7.10 · Allure 2.29 · Gson 2.11 · SLF4J 2 + Logback 1.5 · Monte Screen Recorder 0.7.7

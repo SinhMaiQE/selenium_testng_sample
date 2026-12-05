@@ -1,0 +1,14 @@
+{
+  "invalidLogins": [
+    { "name": "TC03 - Email sai, password đúng",  "email": "wronguser@example.com", "password": "${user.admin.password}", "expected": "ERROR_MESSAGE" },
+    { "name": "TC04 - Email đúng, password sai",  "email": "${user.admin.email}",   "password": "wrongpassword",           "expected": "ERROR_MESSAGE" },
+    { "name": "TC05 - Email sai, password sai",   "email": "wronguser@example.com", "password": "wrongpassword",           "expected": "ERROR_MESSAGE" },
+    { "name": "TC06 - Bỏ trống email",            "email": "",                      "password": "${user.admin.password}", "expected": "STAY_ON_LOGIN_PAGE" },
+    { "name": "TC07 - Bỏ trống password",         "email": "${user.admin.email}",   "password": "",                        "expected": "STAY_ON_LOGIN_PAGE" },
+    { "name": "TC08 - Bỏ trống cả hai",           "email": "",                      "password": "",                        "expected": "STAY_ON_LOGIN_PAGE" }
+  ],
+  "maliciousInputs": [
+    { "name": "TC12 - SQL Injection", "email": "' OR 1=1 --",                   "password": "${user.admin.password}", "expected": "STAY_ON_LOGIN_PAGE" },
+    { "name": "TC13 - XSS",           "email": "<script>alert('xss')</script>", "password": "${user.admin.password}", "expected": "STAY_ON_LOGIN_PAGE" }
+  ]
+}
